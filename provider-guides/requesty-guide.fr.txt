@@ -1,0 +1,23 @@
+REQUESTY – CLÉ API ET CONFIDENTIALITÉ
+
+1. Créer un compte et ajouter des crédits
+
+Rendez-vous sur https://app.requesty.ai, créez un compte et ouvrez les paramètres de facturation. Ajoutez un moyen de paiement et créditez le solde souhaité.
+
+2. Créer une clé API
+
+Ouvrez API Keys, sélectionnez Create New API Key, donnez un nom à la clé et créez-la. Copiez-la immédiatement, car la clé complète n’est affichée qu’au moment de sa création.
+
+3. Désactiver la journalisation des prompts et des réponses
+
+Trouvez la clé sous API Keys, ouvrez ses paramètres et réglez Logging sur Off. Requesty ne conservera alors pas le contenu des prompts ni des réponses envoyés avec cette clé.
+
+4. Utiliser la clé dans l’application
+
+Collez la clé dans le champ Requesty API key de la page d’accueil. Ouvrez ensuite l’outil de transcription, sélectionnez Requesty comme fournisseur de génération de notes et choisissez le modèle souhaité.
+
+5. Activer Zero Data Retention (ZDR)
+
+Sélectionnez Compliance sous Admin dans le menu de gauche de Requesty. Repérez Zero Data Retention, cliquez sur Edit sur la même ligne et activez le paramètre. Cela désactive la journalisation du contenu pour toutes les clés API existantes et futures. Le paramètre est permanent ; les journaux de contenu existants ne sont pas supprimés automatiquement.
+
+Confidentialité : l’application utilise des routes de modèles sélectionnées dans l’UE, sans conservation des données par le fournisseur du modèle ni utilisation pour l’entraînement. Activez ZDR chez Requesty pour empêcher Requesty de stocker de nouveaux prompts et réponses. Les statistiques d’utilisation, comme le nombre de tokens et les coûts, restent disponibles.

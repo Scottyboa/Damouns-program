@@ -1,0 +1,23 @@
+REQUESTY – CHIAVE API E PRIVACY
+
+1. Crea un account e aggiungi crediti
+
+Vai su https://app.requesty.ai, crea un account e apri le impostazioni di fatturazione. Aggiungi un metodo di pagamento e ricarica il saldo desiderato.
+
+2. Crea una chiave API
+
+Apri API Keys, seleziona Create New API Key, assegna un nome alla chiave e creala. Copiala immediatamente, perché la chiave completa viene mostrata solo al momento della creazione.
+
+3. Disattiva la registrazione di prompt e risposte
+
+Trova la chiave sotto API Keys, apri le impostazioni e imposta Logging su Off. Requesty non conserverà quindi il contenuto dei prompt o delle risposte inviati con questa chiave.
+
+4. Usa la chiave nell’app
+
+Incolla la chiave nel campo Requesty API key della pagina iniziale. Apri quindi lo strumento di trascrizione, seleziona Requesty come provider per la generazione delle note e scegli il modello desiderato.
+
+5. Attiva Zero Data Retention (ZDR)
+
+Seleziona Compliance sotto Admin nel menu a sinistra di Requesty. Trova Zero Data Retention, fai clic su Edit nella stessa riga e attiva l’impostazione. Questo disabilita la registrazione dei contenuti per tutte le chiavi API esistenti e future. L’impostazione è permanente; i registri dei contenuti già esistenti non vengono eliminati automaticamente.
+
+Privacy: l’app usa percorsi di modelli selezionati nell’UE, senza conservazione dei dati da parte del provider del modello né utilizzo per l’addestramento. Attiva ZDR in Requesty per impedire a Requesty di memorizzare nuovi prompt e risposte. Le statistiche di utilizzo, come il numero di token e i costi, restano disponibili.
