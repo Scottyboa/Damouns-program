@@ -11,7 +11,7 @@
 #desktopDictationButton + .translator-mode-control .translator-mode-button { margin-left: 0; }
 
 .desktop-dictation-options { font-size: 14px; }
-.desktop-dictation-options label { display: inline-flex; align-items: center; gap: 6px; }
+.desktop-stop-phrase, .desktop-dictation-options label { display: inline-flex; align-items: center; gap: 6px; }
 .desktop-dictation-options input,
 .desktop-dictation-options select {
   min-width: 0;
@@ -29,6 +29,9 @@
 .desktop-dictation-start:enabled { background-color: #b91c1c; font-weight: 600; }
 .desktop-dictation-start:enabled:hover { background-color: #991b1b; }
 
+.desktop-dictation-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.desktop-soniox-state { font-size: 12px; color: #555; padding: 3px 8px; border: 1px solid #b8c2cf; border-radius: 6px; }
+.desktop-soniox-state[data-active="true"] { color: #165a38; background: #e2f5e9; border-color: #8dbea2; }
 .desktop-dictation-status { font-size: 14px; color: #555; }
 .desktop-dictation-status[data-tone="active"] { color: #207344; }
 .desktop-dictation-status[data-tone="warn"] { color: #805500; }
@@ -58,9 +61,3 @@
 }
 .desktop-dictation-footer { color: #555; font-size: 13px; }
 .desktop-dictation-footer p { margin: 0; flex: 1; }
-
-.desktop-dictation-mini { margin: 0; padding: 12px; background: #f4fbf7; color: #333; font: 14px Inter, Roboto, sans-serif; }
-.desktop-dictation-mini-title { margin: 0 0 8px; font-weight: 600; }
-.desktop-dictation-mini button { padding: 6px 10px; border: 0; border-radius: 6px; background: #387d69; color: #fff; font: inherit; cursor: pointer; }
-.desktop-dictation-mini button:disabled { background: #ddd; color: #666; cursor: default; }
-.desktop-dictation-mini textarea { width: 100%; min-height: 3rem; padding: 6px; box-sizing: border-box; border: 1px solid #d7dde4; border-radius: 6px; font: inherit; }

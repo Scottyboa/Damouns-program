@@ -1,3 +1,4 @@
+import { sanitizeDesktopDictationConfig } from '../core/desktop-dictation-settings.js';
 import { getTranscribeActiveApiKeyStorageKey, normalizeOpenAiModel, normalizeRequestyModel, normalizeRequestyNanoReasoning } from '../core/provider-registry.js';
 import { sanitizeTranslatorConfig } from './translator-mode.js';
 import { PromptManager } from "../promptManager.js";
@@ -776,6 +777,27 @@ function initTopLevelManager() {
 
   window.__workspacePresets = Object.freeze({
     get activeId() { return activeId; },
+    getDesktopDictationConfig(id = activeId) {
+      return sanitizeDesktopDictationConfig(findDefinition(id)?.config?.desktopDictation);
+    },
+    setDesktopDictationConfig(id, settings) {
+      const definition = findDefinition(id);
+      if (!definition || workspaceMutationPending) return false;
+      const previous = definition.config?.desktopDictation;
+      const next = sanitizeDesktopDictationConfig(settings);
+      if (JSON.stringify(previous) === JSON.stringify(next)) return true;
+      definition.config.desktopDictation = next;
+      persistDefinitions();
+      if (previous?.enabled !== next.enabled) { render(); notifyHub(); }
+      return true;
+    },
+    hasRegularRecording() {
+      return [...runtimes.values()].some(runtime => {
+        const state = regularRuntimeSnapshot(runtime).state;
+        return state.recordingPending || state.canStop || state.recordingPausedAt ||
+          ["starting", "recording", "paused", "resuming", "pausing", "stopping", "aborting"].includes(state.miniPanelStatusPhase);
+      });
+    },
     bindHistoryRuntime,
     selectPreset: (id) => switchPreset(id),
     runAction(id, actionName, ...args) {
@@ -816,6 +838,10 @@ function initTopLevelManager() {
     },
     getContent(kind, presetId = activeId, promptSlot = "") {
       const requestedId = String(presetId || activeId);
+      const requestedRuntime = runtimes.get(requestedId);
+      if (inDesktopMode(requestedRuntime)) {
+        return kind === "transcript" ? window.__desktopDictationWorkspace?.getTranscript(requestedRuntime.frame) || "" : "";
+      }
       if (kind === "prompt") {
         const runtime = runtimes.get(requestedId);
         if (!runtime?.ready || runtime.disposing || runtime.disposed) return "";
@@ -836,7 +862,7 @@ function initTopLevelManager() {
         state: activeItem?.state || snapshot.state,
         promptOptions: Array.isArray(promptOptions) && promptOptions.length ? promptOptions : snapshot.promptOptions,
         selectedPromptSlot: selectedPromptSlot || snapshot.selectedPromptSlot,
-        promptLabel: promptLabel || snapshot.promptLabel,
+        promptLabel: activeItem?.state?.desktopDictation ? "Desktop Transcription" : promptLabel || snapshot.promptLabel,
         workspacePresets,
       };
     },
@@ -975,19 +1001,64 @@ function initTopLevelManager() {
   }
 
   function captureRuntimeConfig(runtime) {
-    return runtime?.win?.__workspacePresetBridge?.captureConfig() || {};
+    const config = runtime?.win?.__workspacePresetBridge?.captureConfig() || {};
+    const desktopDictation = sanitizeDesktopDictationConfig(findDefinition(runtime?.id)?.config?.desktopDictation);
+    return { ...config, desktopDictation };
   }
   function captureRuntimeDraft(runtime) {
     return runtime?.win?.__workspacePresetBridge?.captureDraft() || { fields: {} };
   }
-  function runtimeSnapshot(runtime) {
+  function inDesktopMode(runtime) {
+    return findDefinition(runtime?.id)?.config?.desktopDictation?.enabled === true;
+  }
+  function workspaceTitle(definition) {
+    return definition.config?.desktopDictation?.enabled ? "Desktop Transcription" : definition.name;
+  }
+  function regularRuntimeSnapshot(runtime) {
     if (!runtime?.ready) return { state: {}, secondaryBusy: false, busy: false };
     return runtime.win?.__workspacePresetBridge?.getSnapshot() || { state: {}, busy: false };
+  }
+  function runtimeSnapshot(runtime) {
+    const snapshot = regularRuntimeSnapshot(runtime);
+    if (!inDesktopMode(runtime)) return snapshot;
+    const desktop = window.__desktopDictationWorkspace?.getState(runtime.frame);
+    return {
+      state: {
+        ...snapshot.state,
+        desktopDictation: true,
+        transcribeProvider: "soniox_rt",
+        canStop: false, canPauseResume: false, canAbort: false,
+        hasTranscript: false, hasNote: false,
+        statusText: "Microphone off.", miniPanelStatusPhase: "idle",
+        recordingStartedAt: 0, recordingPausedAt: 0, recordingAccumulatedMs: 0,
+        recordingPending: false, recordingError: "",
+        miniPanelCopiedState: "", miniPanelCopiedAt: 0,
+        transcribeBusy: false, noteBusy: false,
+        autoGenerateEnabled: false, usePromptEnabled: false,
+        autoCopyMode: "off", autoCopyExtensionAvailable: false,
+        ...desktop,
+        canStart: Boolean(runtime?.ready && desktop?.canStart),
+      },
+      secondaryBusy: false,
+      busy: snapshot.busy || Boolean(desktop?.canStop),
+    };
   }
   function runtimeAction(runtime, actionName, ...args) {
     if (!runtime?.ready || runtime.disposing || runtime.disposed) return false;
     if (credentialsLocked && ["startRecording", "triggerGenerateNote"].includes(actionName)) return false;
     if (workspaceMutationPending && !String(actionName).startsWith("get")) return false;
+    if (inDesktopMode(runtime)) {
+      if (actionName === "getMiniPanelState") return runtimeSnapshot(runtime).state;
+      if (["startRecording", "stopRecording", "setAutoCopyMode", "setMiniPanelCopyFeedback"].includes(actionName)) {
+        return window.__desktopDictationWorkspace?.runAction(runtime.frame, actionName, ...args) ?? false;
+      }
+      if ([
+        "pauseResumeRecording", "togglePauseResume", "abortRecording", "triggerGenerateNote", "abortNoteGeneration",
+        "copyGeneratedNote", "copyTranscription", "setAutoGenerateEnabled", "setUsePromptEnabled", "switchNoteProvider",
+        "setOpenAiModel", "setBedrockModel", "setRequestyModel", "setNoteProviderMode",
+        "setSelectedPromptSlot", "selectPromptSlot", "setSonioxSpeakerLabels",
+      ].includes(actionName)) return false;
+    }
     return runtime.win?.__workspacePresetBridge?.runAction(actionName, ...args) ?? false;
   }
 
@@ -1301,7 +1372,9 @@ function initTopLevelManager() {
       ui.select.setAttribute("aria-pressed", active ? "true" : "false");
       ui.select.title = statusTitle(snapshot, copy);
       ui.dot.className = `workspace-preset-dot ${statusClass(snapshot)}`;
-      ui.name.textContent = definition.name;
+      const name = workspaceTitle(definition);
+      ui.name.textContent = name;
+      if (runtime?.frame && runtime.frame.title !== name) runtime.frame.title = name;
       ui.dragHandle.setAttribute("aria-label", copy.move);
       ui.dragHandle.title = copy.move;
       ui.clone.setAttribute("aria-label", copy.clone);
@@ -1381,7 +1454,6 @@ function initTopLevelManager() {
       const nextName = safeName(title, fmt(t().defaultName, { n: index + 1 }));
       if (definition.name === nextName) return;
       definition.name = nextName;
-      if (runtime.frame) runtime.frame.title = nextName;
       changed = true;
     });
     if (changed) {
@@ -1526,7 +1598,7 @@ function initTopLevelManager() {
       activePresetId: activeId,
       items: definitions.map((definition) => {
         const snapshot = runtimeSnapshot(runtimes.get(definition.id));
-        return { id: definition.id, name: definition.name, ...snapshot };
+        return { id: definition.id, name: workspaceTitle(definition), ...snapshot };
       }),
     };
   }
@@ -1562,6 +1634,7 @@ function initTopLevelManager() {
     return {
       schema: PRESET_SCHEMA, version: PRESET_VERSION, exportedAt: new Date().toISOString(),
       promptProfileId,
+      activePresetIndex: Math.max(0, definitions.findIndex((item) => item.id === activeId)),
       presets: definitions.map((item) => ({
         name: item.name,
         historyGroup: historyGroupAliases.get(historyGroupIdFor(item.id)),
@@ -1569,26 +1642,6 @@ function initTopLevelManager() {
       })),
       prompts,
     };
-  }
-
-  function sanitizeConfig(config) {
-    const safe = { values: {}, checks: {}, panes: {}, translator: sanitizeTranslatorConfig(config?.translator || { regularProvider:config?.values?.transcribeProvider }) };
-    if (Object.prototype.hasOwnProperty.call(config || {}, "modelReasoning")) {
-      safe.modelReasoning = {
-        primary: sanitizeModelReasoningPreferences(config.modelReasoning?.primary),
-        secondary: sanitizeModelReasoningPreferences(config.modelReasoning?.secondary),
-      };
-    }
-    VALUE_IDS.forEach((id) => {
-      if (Object.prototype.hasOwnProperty.call(config?.values || {}, id)) safe.values[id] = String(config.values[id] ?? "").slice(0, 300);
-    });
-    CHECKBOX_IDS.forEach((id) => {
-      if (Object.prototype.hasOwnProperty.call(config?.checks || {}, id)) safe.checks[id] = Boolean(config.checks[id]);
-    });
-    ["redactorOpen", "secondaryNoteOpen"].forEach((id) => {
-      if (Object.prototype.hasOwnProperty.call(config?.panes || {}, id)) safe.panes[id] = Boolean(config.panes[id]);
-    });
-    return safe;
   }
 
   function validateBundle(bundle) {
@@ -1611,7 +1664,9 @@ function initTopLevelManager() {
       const n = Number(slot); if (!Number.isInteger(n) || n < 1 || n > 20) return;
       prompts[String(n)] = { text: String(item?.text || "").slice(0, 100000), label: String(item?.label || "").slice(0, 120) };
     });
-    return { presets, prompts, promptProfileId: String(bundle.promptProfileId || "") };
+    const activePresetIndex = Number.isInteger(bundle.activePresetIndex) && presets[bundle.activePresetIndex]
+      ? bundle.activePresetIndex : 0;
+    return { presets, prompts, activePresetIndex, promptProfileId: String(bundle.promptProfileId || "") };
   }
 
   function importPromptDependencies(prompts) {
@@ -1661,7 +1716,7 @@ function initTopLevelManager() {
       writeSessionRaw(PRIMARY_RUNTIME_KEY, "");
 
       definitions = validated.presets;
-      activeId = defaultWorkspaceId();
+      activeId = definitions[validated.activePresetIndex].id;
       definitions.forEach(createFrameRuntime);
       bindHistoryRuntime(activeId, window.__noteHistory);
     } else {
@@ -1866,7 +1921,7 @@ function initTopLevelManager() {
     let validated; try { validated = validateBundle(bundle); } catch (error) { setModalStatus(error?.message || t().invalid, true); return; }
     modalState.bundle = bundle; const copy = t(); modal.body.replaceChildren(); setModalStatus("");
     const preview = document.createElement("div"); preview.className = "workspace-import-preview";
-    preview.textContent = fmt(copy.preview, { n: validated.presets.length, names: validated.presets.map((item) => item.name).join(", ") });
+    preview.textContent = fmt(copy.preview, { n: validated.presets.length, names: validated.presets.map(workspaceTitle).join(", ") });
     const actions = document.createElement("div"); actions.className = "workspace-modal-actions";
     const add = document.createElement("button"); add.type = "button"; add.textContent = copy.addMode;
     const replace = document.createElement("button"); replace.type = "button"; replace.textContent = copy.replaceMode;
@@ -1888,7 +1943,11 @@ function initTopLevelManager() {
 }
 
 function sanitizeConfig(config) {
-  const safe = { values: {}, checks: {}, panes: {}, translator: sanitizeTranslatorConfig(config?.translator || { regularProvider:config?.values?.transcribeProvider }) };
+  const safe = {
+    values: {}, checks: {}, panes: {},
+    translator: sanitizeTranslatorConfig(config?.translator || { regularProvider: config?.values?.transcribeProvider }),
+    desktopDictation: sanitizeDesktopDictationConfig(config?.desktopDictation),
+  };
   if (Object.prototype.hasOwnProperty.call(config || {}, "modelReasoning")) {
     safe.modelReasoning = {
       primary: sanitizeModelReasoningPreferences(config.modelReasoning?.primary),

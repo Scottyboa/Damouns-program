@@ -1,6 +1,7 @@
+import { DESKTOP_DICTATION_DEFAULTS, sanitizeDesktopDictationConfig } from '../core/desktop-dictation-settings.js';
 import { createScopedStorage } from '../core/workspace-context.js';
 
-export function createDesktopDictation(view, { isWorkspaceRecording }) {
+export function createDesktopDictation(view, { isWorkspaceRecording, onStateChange = () => {}, onSettingsChange = () => {} }) {
 
   const RATE = 16000;
   const PRE_ROLL = RATE * 1.5;
@@ -12,12 +13,14 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
     global: 'wss://stt-rt.soniox.com/transcribe-websocket',
   };
   const el = id => view.querySelector('#' + id);
-  const css = new URL('../../css/desktop-dictation.css?v=workspace-view', import.meta.url).href;
   const copyWorkspaceId = 'desktop-dictation';
   let visible = false;
-  let visibilitySequence = 0;
   let extensionAvailable = false;
   let extensionNoticeTimer;
+  let extensionCheckTimer;
+  let extensionFailed = false;
+  let autoCopyWanted = true;
+  let autoCopyQueue = Promise.resolve();
   const pendingCopies = new Map();
 
   let mic = null;
@@ -25,8 +28,10 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
   let generation = 0;
   let starting = false;
   let armed = false;
+  let listeningStartedAt = 0;
+  let copiedFeedback = '';
+  let copiedAt = 0;
   let call = null;
-  let mini = null;
   let status = { text: 'Microphone off.', tone: '' };
   let lastText = '';
   let lastCopy = '';
@@ -47,7 +52,7 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
 
   function command(value) {
     const list = words(value);
-    if (!list.length) throw new Error('Enter a start phrase and a copy phrase.');
+    if (!list.length) throw new Error('Enter a start phrase and a stop phrase.');
     // Require a real word boundary on both sides. A trailing partial token
     // cannot trigger a command until the next token or utterance boundary.
     return new RegExp('(?<![\\p{L}\\p{N}])' + list.join('[\\s\\p{P}]+') +
@@ -76,12 +81,32 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
       status.textContent = 'Auto-Copy extension connected. Clipboard and desktop notifications work in the background.';
       return;
     }
-    status.append('For background clipboard and desktop notifications, load the test site’s ');
+    status.append('For background clipboard and desktop notifications, load the ');
     const link = document.createElement('a');
     link.href = './div/autocopy1.zip';
     link.download = 'autocopy1.zip';
     link.textContent = 'Auto-Copy extension';
     status.append(link, '. You can also use Copy here.');
+  }
+
+  function setExtensionAvailable(available) {
+    if (extensionAvailable === available) return;
+    extensionAvailable = available;
+    updateExtensionStatus();
+    render();
+  }
+
+  function checkExtension() {
+    clearTimeout(extensionNoticeTimer);
+    extensionNoticeTimer = setTimeout(() => {
+      setExtensionAvailable(false);
+      updateExtensionStatus();
+    }, 2500);
+    window.postMessage({ type: 'AUTO_COPY_EXTENSION_PING', checkDesktopCopy: true }, location.origin);
+  }
+
+  function isAutoCopyOn() {
+    return extensionAvailable && autoCopyWanted;
   }
 
   function requestExtensionCopy(text, requestId) {
@@ -97,7 +122,6 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
         if (result.ok) resolve();
         else reject(new Error('The Auto-Copy extension could not write to the clipboard.'));
       });
-      window.postMessage({ type: 'AUTO_COPY_APP_EVENT', reset: true }, location.origin);
       window.postMessage({ type: 'AUTO_COPY_APP_EVENT', copyKind: 'transcript', text, sourceEvent, workspaceId: copyWorkspaceId }, location.origin);
     });
   }
@@ -106,9 +130,14 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
     if (event.source !== window || event.origin !== location.origin) return;
     const data = event.data;
     if (data?.source !== 'note-autocopy-extension') return;
-    if (data.type === 'AUTO_COPY_EXTENSION_PRESENT' && Array.isArray(data.capabilities) && data.capabilities.includes('copy')) {
+    if (data.type === 'AUTO_COPY_EXTENSION_PRESENT' && visible && Array.isArray(data.capabilities) && data.capabilities.includes('copy')) {
+      // Older extensions announce presence without probing their background worker.
+      const healthCapable = data.capabilities.includes('copy-health');
+      if (healthCapable && typeof data.copyHealthy !== 'boolean') return;
+      if (!healthCapable && extensionFailed) return;
       clearTimeout(extensionNoticeTimer);
-      extensionAvailable = true;
+      if (data.copyHealthy === true) extensionFailed = false;
+      setExtensionAvailable(data.copyHealthy !== false);
       updateExtensionStatus();
     } else if (data.type === 'AUTO_COPY_EXTENSION_COPY_RESULT' && data.workspaceId === copyWorkspaceId) {
       // Keep desktop clipboard results out of the clinical workspace's status.
@@ -117,9 +146,24 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
     }
   }
 
+  function getSettings() {
+    return sanitizeDesktopDictationConfig({
+      startPhrase: el('start-phrase').value,
+      stopPhrase: el('stop-phrase').value,
+      languageHints: el('language').value,
+    });
+  }
+
+  function applySettings(settings) {
+    const { startPhrase, stopPhrase, languageHints } = sanitizeDesktopDictationConfig(settings);
+    el('start-phrase').value = startPhrase;
+    el('stop-phrase').value = stopPhrase;
+    el('language').value = languageHints;
+    renderCommands();
+  }
+
   function readConfig() {
-    const start = el('start-phrase').value.trim();
-    const copy = el('copy-phrase').value.trim();
+    const { startPhrase: start, stopPhrase: copy, languageHints } = getSettings();
     const startRe = command(start);
     const copyRe = command(copy);
     const a = words(start).join(' ').toLowerCase();
@@ -128,7 +172,7 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
       throw new Error('Choose two distinct phrases with no overlap.');
     }
     return { start, copy, startRe, copyRe,
-      languages: el('language').value.split(',').filter(Boolean) };
+      languages: languageHints.split(',').filter(Boolean) };
   }
 
   function show(text, tone = '') {
@@ -147,32 +191,46 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
     if (node !== node.getRootNode().activeElement) node.scrollTop = node.scrollHeight;
   }
 
+  function getState() {
+    return {
+      canStart: !starting && !armed,
+      canStop: starting || armed,
+      hasTranscript: Boolean(lastText),
+      statusText: status.text,
+      miniPanelStatusPhase: armed ? 'recording' : status.tone === 'error' ? 'error' : 'idle',
+      recordingStartedAt: listeningStartedAt,
+      recordingSequence: generation,
+      miniPanelCopiedState: copiedFeedback,
+      miniPanelCopiedAt: copiedAt,
+      autoCopyExtensionAvailable: extensionAvailable,
+      autoCopyMode: isAutoCopyOn() ? 'transcript' : 'off',
+    };
+  }
+
   function render() {
     const mainStatus = el('status');
     mainStatus.textContent = status.text;
     mainStatus.dataset.tone = status.tone;
+    const soniox = el('soniox-realtime');
+    const connected = Boolean(call?.configured && call.socket.readyState === WebSocket.OPEN);
+    if (soniox.dataset.active !== String(connected)) {
+      soniox.dataset.active = String(connected);
+      soniox.textContent = connected ? 'Soniox Realtime On' : 'Soniox Realtime Off';
+    }
     el('arm').disabled = starting || armed;
     el('stop').disabled = !starting && !armed;
     el('sample').disabled = starting || armed;
     el('copy').disabled = !lastText;
-    for (const id of ['language', 'start-phrase', 'copy-phrase']) {
+    for (const id of ['language', 'start-phrase', 'stop-phrase']) {
       el(id).disabled = starting || armed;
     }
     setValue(el('draft'), displayDraft());
     setValue(el('last'), lastText);
-    if (mini && !mini.window.closed) {
-      mini.status.textContent = status.text;
-      mini.status.dataset.tone = status.tone;
-      mini.arm.disabled = el('arm').disabled;
-      mini.stop.disabled = el('stop').disabled;
-      mini.copy.disabled = el('copy').disabled;
-      setValue(mini.text, begun ? displayDraft() : lastText);
-    }
+    if (visible) onStateChange();
   }
 
   function renderCommands() {
-    const start = el('start-phrase').value.trim() || 'your start phrase';
-    const copy = el('copy-phrase').value.trim() || 'your copy phrase';
+    const { startPhrase: start, stopPhrase: copy } = getSettings();
     el('commands').textContent = 'Say “' + start + '”, speak your text, then say “' + copy + '”.';
   }
 
@@ -205,9 +263,10 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
           draft = '';
           if (completed) {
             lastText = completed;
-            lastCopy = 'Trying to copy…';
+            copiedFeedback = '';
+            lastCopy = isAutoCopyOn() ? 'Trying to copy…' : 'Dictation ready. Click Copy to write it to the clipboard.';
             show(lastCopy, 'active');
-            void copyLatest(false);
+            if (isAutoCopyOn()) void copyLatest(false);
           } else show('Nothing to copy. Say your start phrase to try again.');
         } else {
           begun = true;
@@ -228,39 +287,49 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
     render();
   }
 
-  async function copyLatest(manual, origin = window) {
+  async function copyLatest(manual) {
     if (!lastText) return;
     const request = ++copySequence;
     const text = lastText;
-    const target = manual ? origin : mini && !mini.window.closed && mini.window.document.hasFocus() ? mini.window : window;
     try {
-      if (!manual && extensionAvailable) await requestExtensionCopy(text, request);
-      else await target.navigator.clipboard.writeText(text);
+      if (manual) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const copyTask = autoCopyQueue.then(async () => {
+          if (!visible || request !== copySequence || !isAutoCopyOn()) return false;
+          await requestExtensionCopy(text, request);
+          return true;
+        });
+        autoCopyQueue = copyTask.catch(() => {});
+        if (!await copyTask) return;
+      }
     } catch {
+      if (!manual && visible) {
+        extensionFailed = true;
+        setExtensionAvailable(false);
+      }
       // A focused user click may still allow the legacy clipboard command.
       let copied = false;
-      if (manual && target.document.hasFocus()) {
-        const output = target === window ? el('last') : mini?.text;
-        if (output) {
-          // The mini panel may be displaying a newer draft at this moment.
-          const original = output.value;
-          output.value = text;
-          output.focus();
-          output.select();
-          try { copied = output.ownerDocument.execCommand('copy'); } catch {}
-          if (copied) output.value = original;
-        }
+      if (manual && el('last').ownerDocument.hasFocus()) {
+        const output = el('last');
+        output.focus();
+        output.select();
+        try { copied = output.ownerDocument.execCommand('copy'); } catch {}
       }
       if (!copied) {
         if (request !== copySequence) return;
+        copiedFeedback = 'copyFailed';
+        copiedAt = Date.now();
         lastCopy = manual ? 'Copy blocked. Select the last dictation and press Ctrl+C.'
           : 'Dictation ready. Click Copy to write it to the clipboard.';
         show(lastCopy, 'warn');
-        if (manual && target === window) { el('last').focus(); el('last').select(); }
+        if (manual) { el('last').focus(); el('last').select(); }
         return;
       }
     }
     if (request !== copySequence) return;
+    copiedFeedback = 'copied';
+    copiedAt = Date.now();
     lastCopy = 'Copied to clipboard.';
     show(armed && !call ? lastCopy + ' Listening for speech.' : lastCopy, 'active');
   }
@@ -386,6 +455,7 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
     voicedSamples = 0;
     takePreRoll();
     if (begun) show('Finishing the current audio…', 'active');
+    else render();
     sendEnd(active);
   }
 
@@ -426,7 +496,7 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
         transportFailure(active, 'Could not send audio to Soniox.');
         return;
       }
-      if (active.draining) sendEnd(active);
+      if (active.draining) { sendEnd(active); render(); }
       else show(begun ? 'Collecting your dictation.' : 'Transcribing speech. Waiting for the start phrase.', 'active');
     });
     socket.addEventListener('message', event => {
@@ -472,6 +542,7 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
     generation++;
     copySequence++;
     armed = false;
+    listeningStartedAt = 0;
     starting = false;
     if (call) disposeStream(call);
     for (const track of mic?.getTracks() || []) track.stop();
@@ -489,20 +560,21 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
   }
 
   async function startListening() {
-    if (!visible || starting || armed) return;
+    if (!visible || starting || armed) return false;
     let options;
     try {
       refreshConnectionStatus();
       if (isWorkspaceRecording()) throw new Error('Finish the workspace recording before starting desktop dictation.');
       options = { ...readConfig(), ...getSonioxSettings() };
       if (!options.key) throw new Error('Add a Soniox key in the app’s key setup.');
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Open this test site in desktop Chrome or Edge and allow microphone access.');
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Open this page in desktop Chrome or Edge and allow microphone access.');
       if (!window.vad?.MicVAD || !window.ort) throw new Error('Silero components could not load. Check your internet connection and reload.');
-    } catch (error) { show(error.message, 'error'); return; }
+    } catch (error) { show(error.message, 'error'); return { ok: false, error: error.message }; }
     const run = ++generation;
     config = options;
     resetParser();
     lastCopy = '';
+    copiedFeedback = '';
     starting = true;
     show('Opening microphone…', 'active');
     let vad;
@@ -531,64 +603,21 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
       if (vad.audioContext.state !== 'running') throw new Error('Microphone audio could not start.');
       starting = false;
       armed = true;
+      listeningStartedAt = Date.now();
       show(waitingStatus(), 'active');
+      return { ok: true };
     } catch (error) {
       if (generation !== run) return;
       if (error.name === 'NotAllowedError') stopListening('Microphone permission was denied. Allow it in Chrome or Edge and try again.', 'error');
       else if (error.name === 'NotFoundError') stopListening('Chrome could not find a microphone.', 'error');
       else stopListening('Could not start Silero or the microphone. Check your connection and browser permissions.', 'error');
+      return { ok: false, error: status.text };
     }
   }
 
-  function miniButton(doc, label, action, className = '') {
-    const button = doc.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.className = className;
-    button.addEventListener('click', action);
-    return button;
-  }
-
-  async function openMiniPanel() {
-    if (mini && !mini.window.closed) { mini.window.focus(); return; }
-    const run = visibilitySequence;
-    if (!window.documentPictureInPicture?.requestWindow) {
-      show('The floating Mini Panel needs desktop Chrome or Edge. You can use the controls on this page.', 'warn');
-      return;
-    }
-    try {
-      const panel = await window.documentPictureInPicture.requestWindow({ width: 385, height: 240 });
-      if (!visible || run !== visibilitySequence) { panel.close(); return; }
-      const doc = panel.document;
-      doc.title = 'Desktop Dictation';
-      doc.documentElement.lang = 'en';
-      const style = doc.createElement('link');
-      style.rel = 'stylesheet';
-      style.href = css;
-      doc.head.append(style);
-      doc.body.className = 'desktop-dictation-mini';
-      const heading = doc.createElement('p');
-      heading.className = 'desktop-dictation-mini-title';
-      heading.textContent = 'Voice dictation';
-      const outputStatus = doc.createElement('div');
-      outputStatus.className = 'desktop-dictation-status';
-      outputStatus.setAttribute('role', 'status');
-      const row = doc.createElement('div');
-      row.className = 'desktop-dictation-actions';
-      const arm = miniButton(doc, 'Start listening', startListening, 'desktop-dictation-start');
-      const stop = miniButton(doc, 'Stop', () => stopListening());
-      const copy = miniButton(doc, 'Copy last dictation', () => copyLatest(true, panel));
-      row.append(arm, stop, copy);
-      const text = doc.createElement('textarea');
-      text.readOnly = true;
-      text.setAttribute('aria-label', 'Dictation text');
-      doc.body.append(heading, outputStatus, row, text);
-      mini = { window: panel, status: outputStatus, arm, stop, copy, text };
-      panel.addEventListener('pagehide', () => { if (mini?.window === panel) mini = null; });
-      render();
-    } catch {
-      if (visible && run === visibilitySequence) show('Chrome could not open the floating panel. Use the controls on this page.', 'warn');
-    }
+  function openMiniPanel() {
+    if (typeof window.__openMiniPanel === 'function') void window.__openMiniPanel();
+    else show('The Mini Panel is still loading. Try again.', 'warn');
   }
 
   function tryExample() {
@@ -606,13 +635,15 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
   function closeView() {
     if (!visible) return;
     visible = false;
-    visibilitySequence++;
     clearTimeout(extensionNoticeTimer);
+    clearInterval(extensionCheckTimer);
+    extensionAvailable = false;
     stopListening();
     for (const finish of pendingCopies.values()) finish({ ok: false });
     lastText = '';
     lastCopy = '';
-    mini?.window.close();
+    copiedFeedback = '';
+    copiedAt = 0;
     render();
   }
 
@@ -632,19 +663,58 @@ export function createDesktopDictation(view, { isWorkspaceRecording }) {
   el('sample').addEventListener('click', tryExample);
   el('copy').addEventListener('click', () => copyLatest(true));
   el('open-mini').addEventListener('click', openMiniPanel);
-  el('start-phrase').addEventListener('input', renderCommands);
-  el('copy-phrase').addEventListener('input', renderCommands);
+  for (const [id, fallback] of [
+    ['start-phrase', DESKTOP_DICTATION_DEFAULTS.startPhrase],
+    ['stop-phrase', DESKTOP_DICTATION_DEFAULTS.stopPhrase],
+  ]) {
+    const field = el(id);
+    field.addEventListener('focus', () => {
+      if (field.value === fallback) field.value = '';
+    });
+    field.addEventListener('input', () => {
+      renderCommands();
+      onSettingsChange(getSettings());
+    });
+    field.addEventListener('blur', () => {
+      if (!field.value.trim()) field.value = fallback;
+      renderCommands();
+    });
+  }
+  el('language').addEventListener('change', () => onSettingsChange(getSettings()));
   renderCommands();
   render();
 
   return {
-    open() {
+    open(settings, { autoCopy = true } = {}) {
       visible = true;
-      visibilitySequence++;
+      autoCopyWanted = autoCopy;
+      applySettings(settings);
       refreshConnectionStatus();
-      if (!extensionAvailable) extensionNoticeTimer = setTimeout(updateExtensionStatus, 1200);
-      window.postMessage({ type: 'AUTO_COPY_EXTENSION_PING' }, location.origin);
+      checkExtension();
+      extensionCheckTimer = setInterval(checkExtension, 15000);
+      render();
     },
     close: closeView,
+    getSettings,
+    getState,
+    getTranscript: () => lastText,
+    start: startListening,
+    stop() {
+      if (!armed && !starting) return false;
+      stopListening();
+      return { ok: true };
+    },
+    setAutoCopy(enabled) {
+      if (!extensionAvailable) return false;
+      autoCopyWanted = enabled;
+      render();
+      return true;
+    },
+    setCopyFeedback(kind) {
+      copiedFeedback = kind;
+      copiedAt = Date.now();
+      render();
+      return true;
+    },
   };
 }

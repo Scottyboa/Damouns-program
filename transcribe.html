@@ -2413,7 +2413,7 @@
 </style>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <link rel="stylesheet" href="./css/translator.css" />
-  <link rel="stylesheet" href="./css/desktop-dictation.css?v=workspace-view" />
+  <link rel="stylesheet" href="./css/desktop-dictation.css?v=workspace-settings" />
   <link rel="stylesheet" href="./css/requesty-route-info.css" />
   <link rel="stylesheet" href="./css/green-waves.css" />
   <link rel="stylesheet" href="./css/note-edit.css" />
@@ -2542,9 +2542,9 @@
       <div class="recording-area">
 <div class="recording-header">
   <h3 id="recordingAreaTitle">Recording Area</h3>
-  <h3 id="desktopDictationTitle" hidden>Desktop Dictation</h3>
+  <h3 id="desktopDictationTitle" hidden>Desktop Transcription</h3>
   <div class="recording-header-actions">
-  <button id="desktopDictationButton" class="translator-mode-button" type="button" aria-controls="desktopDictationView" aria-pressed="false">Desktop Dictation</button>
+  <button id="desktopDictationButton" class="translator-mode-button" type="button" aria-controls="desktopDictationView" aria-pressed="false">Desktop Transcription</button>
   <div class="translator-mode-control">
     <button id="translatorModeButton" class="translator-mode-button" type="button" aria-controls="translatorView" aria-pressed="false" aria-describedby="translatorModeTooltipText">Translator</button>
     <span id="translatorModeTooltipContainer" class="help-tip help-tip-left" tabindex="0" aria-label="Switch this workspace to translator mode for conversations in two languages. Choose your languages and press Start once. Soniox realtime displays speech and translations in two panels. The workspace remembers its mode and language choices. Stop recording and click “Back to notes” to switch back.">?
@@ -3684,7 +3684,7 @@
        bootMiniController() runs. Registers window.__openMiniPanel,
        listens for 'mini-panel:open-requested', and owns the
        BroadcastChannel hub used to mirror open tabs. -->
-  <script type="module" src="./js/features/mini-controller.js"></script>
+  <script type="module" src="./js/features/mini-controller.js?v=desktop-dictation-settings"></script>
 
   <!-- Guide Overlay (outside the grid container) -->
   <div id="guideView">
@@ -3708,7 +3708,12 @@
           </select>
         </label>
         <label>Start phrase <input id="start-phrase" maxlength="60" value="Start dictation" spellcheck="false"></label>
-        <label>Copy phrase <input id="copy-phrase" maxlength="60" value="Copy dictation" spellcheck="false"></label>
+        <span class="desktop-stop-phrase">
+          <label>Stop phrase <input id="stop-phrase" maxlength="60" value="Copy dictation" spellcheck="false" aria-describedby="desktopPhraseTooltip"></label>
+          <span id="desktopPhraseHelp" class="help-tip help-tip-left" tabindex="0" aria-label="Desktop Transcription help" aria-describedby="desktopPhraseTooltip">?
+            <span id="desktopPhraseTooltip" class="help-tip-content" role="tooltip">Click Start listening, say your start phrase, dictate, then say your stop phrase to finish and copy the text when Auto-copy is on. The microphone stays listening for your next start phrase. Choose short, distinct phrases that are easy to transcribe and that you rarely say in conversation. Silero detects speech locally. Soniox Realtime connects when speech is detected and disconnects after five seconds of silence. Speech before the start phrase can also be sent to Soniox.</span>
+          </span>
+        </span>
       </div>
       <div class="desktop-dictation-actions">
         <button id="arm" type="button" class="desktop-dictation-start">Start listening</button>
@@ -3716,7 +3721,10 @@
         <button id="open-mini" type="button">Open Mini Panel</button>
         <button id="sample" type="button">Try an example</button>
       </div>
-      <div id="status" class="desktop-dictation-status" role="status" aria-live="polite">Microphone off.</div>
+      <div class="desktop-dictation-status-row">
+        <div id="status" class="desktop-dictation-status" role="status" aria-live="polite">Microphone off.</div>
+        <span id="soniox-realtime" class="desktop-soniox-state" data-active="false" role="status">Soniox Realtime Off</span>
+      </div>
       <p id="commands" class="translator-hint">Say “Start dictation”, speak your text, then say “Copy dictation”.</p>
       <div class="translator-panels">
         <section class="translator-panel" aria-labelledby="desktopDraftLabel">
@@ -3734,7 +3742,7 @@
         </section>
       </div>
       <div class="translator-footer desktop-dictation-footer">
-        <p>While listening is on, detected speech goes to Soniox, including speech before the start phrase. Soniox disconnects after five seconds of silence. Leaving Desktop Dictation stops listening and clears its text.</p>
+        <p>While listening is on, detected speech goes to Soniox, including speech before the start phrase. Soniox disconnects after five seconds of silence. Leaving Desktop Transcription stops listening and clears its text.</p>
         <p id="extension-status">Checking for the Auto-Copy extension…</p>
       </div>
     </div>
@@ -3768,7 +3776,7 @@
 
   <script type="module" src="./js/features/overlays.js"></script>
   <script type="module" src="./js/features/prices-overlay.js"></script>
-  <script type="module" src="./js/features/desktop-dictation-launcher.js?v=workspace-view"></script>
+  <script type="module" src="./js/features/desktop-dictation-launcher.js?v=workspace-settings"></script>
   <script type="module" src="./js/features/requesty-route-info.js"></script>
 
 
@@ -3788,7 +3796,7 @@
   <!-- Concurrent preset workspaces, preset backup, and preset toolbar. -->
   <script type="module" src="./js/features/translator-mode.js"></script>
   <script type="module" src="./js/features/note-edit.js?v=20261208-keys-history"></script>
-  <script type="module" src="./js/features/workspace-presets.js?v=desktop-dictation-view"></script>
+  <script type="module" src="./js/features/workspace-presets.js?v=desktop-dictation-settings"></script>
 
 
 

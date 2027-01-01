@@ -568,6 +568,9 @@ function tMini(key) {
       fr: 'Annuler',
       it: 'Interrompi',
     },
+    on: {
+      en: 'On', no: 'På', nb: 'På', nn: 'På', sv: 'På', da: 'Til', de: 'An', fr: 'Activé', it: 'Attivo',
+    },
     off: {
       en: 'Off',
       no: 'Av',
@@ -1702,7 +1705,7 @@ function syncMiniNoteProviderControls(state, snapshot) {
   const noteMode = normalizeLower(state?.noteProviderMode, DEFAULTS.noteMode);
   const bedrockModel = normalizeLower(state?.bedrockModel, DEFAULTS.bedrockModel);
   const requestyModel = normalizeLower(state?.requestyModel, DEFAULTS.requestyModel);
-  const hasSnapshot = !!snapshot;
+  const hasSnapshot = !!snapshot && !state?.desktopDictation;
   const visibility = getNoteUiVisibility({
     provider: noteProvider,
     openaiModel,
@@ -1928,7 +1931,7 @@ function normalizePromptOptionLabel(item) {
   return { id, label };
 }
 
-function syncPromptDropdown(snapshot) {
+function syncPromptDropdown(snapshot, desktop = false) {
   const select = $('miniPromptSelect');
   if (!select) return;
   if (miniControlPointerLocks.has(select.id)) return;
@@ -1963,7 +1966,7 @@ function syncPromptDropdown(snapshot) {
     select.value = options[0].id;
   }
 
-  select.disabled = options.length === 0;
+  select.disabled = desktop || options.length === 0;
   setDisabled('miniCopyPromptButton', select.disabled || !select.value);
 }
 
@@ -2146,15 +2149,15 @@ function syncHubTabDropdown() {
   delete select.dataset.syncing;
 }
 
-function syncAutoCopyOptions() {
+function syncAutoCopyOptions(desktop = false) {
   const select = $('miniAutoCopyModeSelect');
   if (!select) return;
   if (miniControlPointerLocks.has(select.id)) return;
 
   const desired = [
     { value: 'off', label: tMini('off') },
-    { value: 'transcript', label: tMini('transcript') },
-    { value: 'note', label: tMini('note') },
+    { value: 'transcript', label: desktop ? tMini('on') : tMini('transcript') },
+    ...(desktop ? [] : [{ value: 'note', label: tMini('note') }]),
   ];
 
   const existingSignature = Array.from(select.options)
@@ -2293,7 +2296,10 @@ function getHighlightedWorkspacePresetId() {
 }
 
 function dispatchPanelAction(actionName, ...args) {
-  const presetId = getHighlightedWorkspacePresetId();
+  const selected = getSelectedHubSnapshot();
+  const presetId = selected?.state?.desktopDictation
+    ? selected.workspacePresets?.activePresetId
+    : getHighlightedWorkspacePresetId();
   if (presetId) {
     return dispatchHubAction(
       'runWorkspacePresetAction',
@@ -2440,6 +2446,7 @@ function updateMiniPanelUi() {
     miniPanelStatusPhase: 'idle',
     usePromptEnabled: false,
   };
+  const desktop = state.desktopDictation === true;
   const statusText = String(state.statusText || '').trim();
   const pauseResumeLabel = String(state.pauseResumeLabel || '').trim() || tMini('pause');
   const phaseUi = getMiniPhasePresentation(state);
@@ -2454,11 +2461,11 @@ function updateMiniPanelUi() {
 
   setDisabled('miniStartButton', !state.canStart || pending);
   setDisabled('miniStopButton', !state.canStop || pending);
-  setDisabled('miniPauseButton', !state.canPauseResume || pending);
+  setDisabled('miniPauseButton', desktop || !state.canPauseResume || pending);
   setDisabled('miniCopyTranscriptButton', !state.hasTranscript);
-  setDisabled('miniCopyNoteButton', !state.hasNote);
-  setDisabled('miniGenerateNoteButton', !state.hasTranscript || !!state.noteBusy);
-  setDisabled('miniAbortButton', !state.canAbort);
+  setDisabled('miniCopyNoteButton', desktop || !state.hasNote);
+  setDisabled('miniGenerateNoteButton', desktop || !state.hasTranscript || !!state.noteBusy);
+  setDisabled('miniAbortButton', desktop || !state.canAbort);
 
   refreshFocusTabButtonVisibility();
 
@@ -2487,6 +2494,7 @@ function updateMiniPanelUi() {
   if (commandError || state.recordingError) recordingLineText = commandError || state.recordingError;
   else if (pending && !state.recordingPending) recordingLineText = getPageLanguage().startsWith('n') ? 'Venter på bekreftelse …' : 'Waiting for confirmation…';
   setText('miniStatusText', recordingLineText);
+  setHidden('miniDesktopListeningDot', !desktop || phase !== 'recording');
   syncMiniSttSummary(state);
   setText(
     'miniTitle',
@@ -2508,8 +2516,10 @@ function updateMiniPanelUi() {
 
   setChecked('miniAutoGenerateToggle', !!state.autoGenerateEnabled);
   setChecked('miniUsePromptToggle', !!state.usePromptEnabled);
+  setDisabled('miniAutoGenerateToggle', desktop);
+  setDisabled('miniUsePromptToggle', desktop);
 
-  syncAutoCopyOptions();
+  syncAutoCopyOptions(desktop);
   setValue('miniAutoCopyModeSelect', state.autoCopyMode || 'off');
   setDisabled('miniAutoCopyModeSelect', !state.autoCopyExtensionAvailable);
 
@@ -2544,7 +2554,7 @@ function updateMiniPanelUi() {
     syncCopiedIndicatorFromState(state);
   }
 
-  syncPromptDropdown(snapshot);
+  syncPromptDropdown(snapshot, desktop);
   syncMiniNoteProviderControls(state, snapshot);
 }
 
@@ -2757,6 +2767,7 @@ function syncMiniPanelCopyFeedback(kind) {
 
 async function copySelectedHubContent(kind) {
   const normalizedKind = normalizeLower(kind, 'transcript');
+  if (getSelectedHubSnapshot()?.state?.desktopDictation && normalizedKind !== 'transcript') return false;
   const promptSlot = normalizedKind === 'prompt' ? String($('miniPromptSelect')?.value || '') : '';
   const text = await getSelectedHubContentText(normalizedKind, promptSlot);
   if (!String(text || '').trim()) {
@@ -4019,6 +4030,12 @@ function renderMiniPanelDocument(targetWindow) {
       transform: translateX(18px);
     }
 
+    .mini-switch input:disabled + .mini-slider,
+    .mini-check:has(input:disabled) {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
     .prompt-wrap {
       display: flex;
       align-items: center;
@@ -4244,6 +4261,7 @@ function renderMiniPanelDocument(targetWindow) {
       </div>
       <div class="status-meta">
         <div class="status-meta-main" id="miniRecordingRow">
+          <span id="miniDesktopListeningDot" class="mini-preset-recording-dot" aria-label="Microphone listening" hidden></span>
           <div id="miniStatusText" class="status-text">Ready</div>
           <div id="miniRecordingTimer" class="recording-timer" hidden>00:00</div>
         </div>
