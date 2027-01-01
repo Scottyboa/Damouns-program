@@ -1,6 +1,7 @@
-import { createScopedStorage } from '../core/workspace-context.js';
+import { createDesktopDictation } from './desktop-dictation.js?v=inline-dictation';
 
 const button = document.getElementById('desktopDictationButton');
+const dialog = document.getElementById('desktopDictationDialog');
 const language = document.getElementById('lang-select-transcribe');
 const labels = {
   en: 'Desktop Dictation',
@@ -11,35 +12,63 @@ const labels = {
   it: 'Dettatura desktop',
 };
 
-let panel;
+const root = document.getElementById('desktopDictationView').attachShadow({ mode: 'open' });
+root.append(document.getElementById('desktopDictationTemplate').content.cloneNode(true));
 
-function translateLabel() {
-  button.textContent = labels[language?.value] || labels.en;
+function isWorkspaceRecording() {
+  const active = state => state && (state.recordingPending || state.canStop || state.recordingPausedAt ||
+    ['starting', 'recording', 'paused', 'resuming', 'pausing', 'stopping', 'aborting'].includes(state.miniPanelStatusPhase));
+  if (active(window.__app?.getMiniPanelState?.()) || window.__noteEdit?.isRecordingBusy()) return true;
+  return window.__workspacePresets?.getSnapshot()?.items.some(item => active(item.state)) || false;
 }
 
-button.addEventListener('click', () => {
-  if (panel && !panel.closed) {
-    panel.focus();
-    return;
-  }
-  const url = new URL('../../desktop-dictation.html', import.meta.url);
-  const workspaceId = window.__workspacePresets?.activeId;
-  const storage = workspaceId ? createScopedStorage(sessionStorage, workspaceId) : sessionStorage;
-  const region = storage.getItem('soniox_region') === 'us' ? 'global' : 'eu';
-  url.searchParams.set('sonioxRegion', region);
-  panel = window.open(url, '_blank', 'popup=yes,width=960,height=690');
-  if (!panel) {
-    const message = language?.value === 'no'
-      ? 'Tillat forgrunnsvinduer for å åpne skrivebordsdiktering.'
-      : 'Allow pop-ups for this site to open Desktop Dictation.';
-    window.alert(message);
-  }
+const desktop = createDesktopDictation(root, { close: closeView, isWorkspaceRecording });
+
+function openView() {
+  if (dialog.open) return;
+  dialog.showModal();
+  desktop.open();
+  root.getElementById('back').focus();
+}
+
+function closeView() {
+  desktop.close();
+  dialog.close();
+}
+
+function translateLabel() {
+  const label = labels[language?.value] || labels.en;
+  button.textContent = label;
+  dialog.setAttribute('aria-label', label);
+}
+
+button.addEventListener('click', openView);
+dialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeView();
+});
+dialog.addEventListener('close', () => {
+  if (dialog.open) return;
+  desktop.close();
+  button.focus();
 });
 
-// A regular recording takes priority over the desktop microphone.
+// Programmatic recording clicks from the existing Mini Panel also use this path.
 document.addEventListener('click', event => {
-  const start = event.composedPath().find(node => node?.id === 'startButton' || node?.id === 'pauseResumeButton' && !node.disabled && /resume/i.test(node.textContent));
-  if (start && !start.disabled) window.dispatchEvent(new Event('desktop-dictation-yield-microphone'));
+  if (!dialog.open) return;
+  const recordingControl = event.composedPath().some(node =>
+    !node?.disabled && (node?.id === 'startButton' || node?.id === 'pauseResumeButton'));
+  if (recordingControl) window.dispatchEvent(new Event('desktop-dictation-yield-microphone'));
 }, true);
+window.addEventListener('pagehide', () => {
+  if (dialog.open) closeView();
+});
 window.addEventListener('transcribe-language-updated', translateLabel);
 translateLabel();
+
+if (location.hash === '#desktop-dictation') {
+  const url = new URL(location.href);
+  url.hash = '';
+  history.replaceState(history.state, '', url);
+  openView();
+}

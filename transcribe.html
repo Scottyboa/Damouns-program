@@ -648,6 +648,20 @@
       margin: 0;         /* match the Guide/Status top-bar buttons */
     }
 
+    #desktopDictationDialog {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: #e0f2ea;
+      overscroll-behavior: contain;
+    }
+
     /* Language Container in Top Bar (right side) */
     #lang-container-transcribe {
       display: flex;
@@ -2522,7 +2536,7 @@
   </div>
 <!-- Keep the existing center controls in place; Prices sits between Clinical Tools and language. -->
   <div class="top-bar-right">
-    <button id="desktopDictationButton" type="button">Desktop Dictation</button>
+    <button id="desktopDictationButton" type="button" aria-haspopup="dialog" aria-controls="desktopDictationDialog">Desktop Dictation</button>
     <button id="btnPrices" type="button" aria-controls="pricesView" aria-haspopup="dialog">Prices</button>
     <div id="lang-container-transcribe">
       <img src="language-icon.png" alt="Language Icon" id="lang-icon-transcribe" />
@@ -3692,6 +3706,75 @@
   </div>
 
   
+  <dialog id="desktopDictationDialog" aria-label="Desktop Dictation">
+    <div id="desktopDictationView"></div>
+  </dialog>
+  <template id="desktopDictationTemplate">
+    <link rel="stylesheet" href="./css/desktop-dictation.css?v=inline-dictation">
+    <div class="dictation-page">
+      <header class="top">
+        <button id="back" type="button" autofocus>← Back to workspace</button>
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M8 10V6a4 4 0 0 1 8 0v4a4 4 0 0 1-8 0Z M5 10a7 7 0 0 0 14 0 M12 17v5 M9 22h6"
+              stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          Transcribe Notes
+        </div>
+        <button id="open-mini" type="button">Open Mini Panel</button>
+      </header>
+      <main class="shell">
+        <h1>Desktop Dictation</h1>
+        <p class="lede">Silero listens for speech. Say your start phrase, dictate, and use your copy phrase to copy the text.</p>
+        <div class="grid">
+          <section class="card" aria-labelledby="setup-title">
+            <h2 id="setup-title">Setup</h2>
+            <p class="small" id="provider-status" role="status"></p>
+            <div class="field">
+              <label for="language">Language hints</label>
+              <select id="language">
+                <option value="en,no">English and Norwegian</option>
+                <option value="en">English</option>
+                <option value="no">Norwegian</option>
+                <option value="">Automatic</option>
+              </select>
+            </div>
+            <div class="pair">
+              <div class="field">
+                <label for="start-phrase">Start phrase</label>
+                <input id="start-phrase" maxlength="60" value="Start dictation" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="copy-phrase">Copy phrase</label>
+                <input id="copy-phrase" maxlength="60" value="Copy dictation" spellcheck="false">
+              </div>
+            </div>
+            <div class="row">
+              <button id="arm" type="button" class="primary">Start listening</button>
+              <button id="stop" type="button" class="stop" disabled>Stop</button>
+              <button id="sample" type="button">Try an example</button>
+            </div>
+            <p class="small privacy">While listening is on, detected speech goes to Soniox, including speech before the start phrase. Use sample speech for this test. Returning to the workspace stops listening and clears the dictation text.</p>
+          </section>
+          <section class="card" aria-labelledby="record-title">
+            <h2 id="record-title">Dictation</h2>
+            <div id="status" class="status" role="status" aria-live="polite">Microphone off.</div>
+            <p id="commands" class="small commands">Say “Start dictation”, speak your text, then say “Copy dictation”.</p>
+            <label for="draft">Current draft</label>
+            <textarea id="draft" readonly placeholder="Your voice draft appears here."></textarea>
+            <div class="row last-head">
+              <h2><label for="last" style="font:inherit;margin:0">Last dictation</label></h2>
+              <button id="copy" type="button" disabled>Copy</button>
+            </div>
+            <textarea id="last" readonly placeholder="The most recent completed dictation will appear here."></textarea>
+            <p class="small footer" id="extension-status">Checking for the Auto-Copy extension…</p>
+            <p class="small footer">Soniox disconnects after five seconds of silence. Your draft can continue across connections.</p>
+          </section>
+        </div>
+      </main>
+    </div>
+  </template>
+
   <!-- Prices Overlay -->
   <div id="pricesView" role="dialog" aria-modal="true" aria-labelledby="pricesHeading" aria-hidden="true">
     <button id="pricesClose" type="button" aria-label="Close">×</button>
@@ -3720,7 +3803,7 @@
 
   <script type="module" src="./js/features/overlays.js"></script>
   <script type="module" src="./js/features/prices-overlay.js"></script>
-  <script type="module" src="./js/features/desktop-dictation-launcher.js"></script>
+  <script type="module" src="./js/features/desktop-dictation-launcher.js?v=inline-dictation"></script>
   <script type="module" src="./js/features/requesty-route-info.js"></script>
 
 
