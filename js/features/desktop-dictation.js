@@ -262,7 +262,7 @@ export function createDesktopDictation(root, { close, isWorkspaceRecording }) {
     }
     if (request !== copySequence) return;
     lastCopy = 'Copied to clipboard.';
-    show(lastCopy, 'active');
+    show(armed && !call ? lastCopy + ' Listening for speech.' : lastCopy, 'active');
   }
 
   function pcm16(frame) {
@@ -350,7 +350,7 @@ export function createDesktopDictation(root, { close, isWorkspaceRecording }) {
     stopListening(message + ' Click Start listening to retry.', 'error');
   }
 
-  function completeStream(active) {
+  function completeStream(active, confirmed = true) {
     if (call !== active) return;
     disposeStream(active);
     consumeConfirmed('', true);
@@ -359,19 +359,25 @@ export function createDesktopDictation(root, { close, isWorkspaceRecording }) {
     deferred = null;
     if (next && armed) { openStream(next); return; }
     if (!armed) return;
-    if (begun || !lastCopy) show(waitingStatus(), 'active');
-    else if (lastCopy !== 'Trying to copy…') show(lastCopy + ' Soniox disconnected.',
-      lastCopy === 'Copied to clipboard.' ? 'active' : 'warn');
+    if (begun && !confirmed) {
+      show('Soniox didn’t confirm the last words. Your draft is still open. Speak to continue.', 'warn');
+    } else if (begun || !lastCopy) {
+      show(waitingStatus(), 'active');
+    } else if (lastCopy === 'Copied to clipboard.') {
+      show(lastCopy + ' Listening for speech.', 'active');
+    } else if (lastCopy !== 'Trying to copy…') {
+      show(lastCopy, 'warn');
+    }
   }
 
   function sendEnd(active) {
     if (!active.configured || active.endSent || call !== active) return;
     active.endSent = true;
     try {
-      active.socket.send(new ArrayBuffer(0));
-      active.endTimer = setTimeout(() => transportFailure(active,
-        'Soniox did not finish the last phrase.'), 10000);
-    } catch { transportFailure(active, 'Soniox could not finish the stream.'); }
+      // Soniox ends a stream on an empty text frame. Binary frames are audio.
+      active.socket.send('');
+      active.endTimer = setTimeout(() => completeStream(active, false), 10000);
+    } catch { completeStream(active, false); }
   }
 
   function finishStream(active) {
@@ -379,7 +385,7 @@ export function createDesktopDictation(root, { close, isWorkspaceRecording }) {
     active.draining = true;
     voicedSamples = 0;
     takePreRoll();
-    show('Finalizing the last words…', 'active');
+    if (begun) show('Finishing the current audio…', 'active');
     sendEnd(active);
   }
 
@@ -444,11 +450,12 @@ export function createDesktopDictation(root, { close, isWorkspaceRecording }) {
         if (marker === '<end>' || marker === '<fin>') consumeConfirmed('', true);
         else if (!/^<[^>]+>$/.test(marker)) consumeConfirmed(token.text);
       }
-      if (result.finished) completeStream(active);
+      if (result.finished === true) completeStream(active);
     });
-    socket.addEventListener('close', () => {
-      if (call === active) transportFailure(active,
-        'Soniox closed the connection. Check your network and Soniox key.');
+    socket.addEventListener('close', event => {
+      if (call !== active) return;
+      if (active.endSent && event.wasClean) completeStream(active, false);
+      else transportFailure(active, 'Soniox closed the connection. Check your network and Soniox key.');
     });
     socket.addEventListener('error', () => {
       if (call === active) transportFailure(active,

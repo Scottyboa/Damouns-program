@@ -1,4 +1,4 @@
-import { createDesktopDictation } from './desktop-dictation.js?v=inline-dictation';
+import { createDesktopDictation } from './desktop-dictation.js?v=soniox-stream-end';
 
 const button = document.getElementById('desktopDictationButton');
 const dialog = document.getElementById('desktopDictationDialog');
