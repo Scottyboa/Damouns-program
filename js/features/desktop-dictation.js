@@ -1,6 +1,6 @@
 import { createScopedStorage } from '../core/workspace-context.js';
 
-export function createDesktopDictation(root, { close, isWorkspaceRecording }) {
+export function createDesktopDictation(view, { isWorkspaceRecording }) {
 
   const RATE = 16000;
   const PRE_ROLL = RATE * 1.5;
@@ -11,8 +11,8 @@ export function createDesktopDictation(root, { close, isWorkspaceRecording }) {
     eu: 'wss://stt-rt.eu.soniox.com/transcribe-websocket',
     global: 'wss://stt-rt.soniox.com/transcribe-websocket',
   };
-  const el = id => root.getElementById(id);
-  const css = root.querySelector('link[rel="stylesheet"]').href;
+  const el = id => view.querySelector('#' + id);
+  const css = new URL('../../css/desktop-dictation.css?v=workspace-view', import.meta.url).href;
   const copyWorkspaceId = 'desktop-dictation';
   let visible = false;
   let visibilitySequence = 0;
@@ -247,7 +247,7 @@ export function createDesktopDictation(root, { close, isWorkspaceRecording }) {
           output.value = text;
           output.focus();
           output.select();
-          try { copied = target.document.execCommand('copy'); } catch {}
+          try { copied = output.ownerDocument.execCommand('copy'); } catch {}
           if (copied) output.value = original;
         }
       }
@@ -566,17 +566,17 @@ export function createDesktopDictation(root, { close, isWorkspaceRecording }) {
       style.rel = 'stylesheet';
       style.href = css;
       doc.head.append(style);
-      doc.body.className = 'minibody';
+      doc.body.className = 'desktop-dictation-mini';
       const heading = doc.createElement('p');
-      heading.className = 'mini-head';
+      heading.className = 'desktop-dictation-mini-title';
       heading.textContent = 'Voice dictation';
       const outputStatus = doc.createElement('div');
-      outputStatus.className = 'status';
+      outputStatus.className = 'desktop-dictation-status';
       outputStatus.setAttribute('role', 'status');
       const row = doc.createElement('div');
-      row.className = 'row';
-      const arm = miniButton(doc, 'Start listening', startListening, 'primary');
-      const stop = miniButton(doc, 'Stop', () => stopListening(), 'stop');
+      row.className = 'desktop-dictation-actions';
+      const arm = miniButton(doc, 'Start listening', startListening, 'desktop-dictation-start');
+      const stop = miniButton(doc, 'Stop', () => stopListening());
       const copy = miniButton(doc, 'Copy last dictation', () => copyLatest(true, panel));
       row.append(arm, stop, copy);
       const text = doc.createElement('textarea');
@@ -627,7 +627,6 @@ export function createDesktopDictation(root, { close, isWorkspaceRecording }) {
   window.addEventListener('message', receiveExtensionMessage, true);
   window.addEventListener('pagehide', closeView);
 
-  el('back').addEventListener('click', close);
   el('arm').addEventListener('click', startListening);
   el('stop').addEventListener('click', () => stopListening());
   el('sample').addEventListener('click', tryExample);
