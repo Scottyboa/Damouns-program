@@ -1,4 +1,4 @@
-import { DESKTOP_DICTATION_DEFAULTS, sanitizeDesktopDictationConfig } from '../core/desktop-dictation-settings.js';
+import { DESKTOP_DICTATION_DEFAULTS, sanitizeDesktopDictationConfig } from '../core/desktop-dictation-settings.js?v=dictation-capture-recovery';
 import { createScopedStorage } from '../core/workspace-context.js';
 
 export function createDesktopDictation(view, { isWorkspaceRecording, onStateChange = () => {}, onSettingsChange = () => {} }) {
@@ -8,6 +8,9 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
   const SILENCE_LIMIT = RATE * 5;
   const MIN_SPEECH = Math.ceil(RATE * .096);
   const MAX_QUEUE = RATE * 12;
+  const FRAME_STALL_MS = 4000;
+  const RESUME_TIMEOUT_MS = 2500;
+  const REBUILD_TIMEOUT_MS = 10000;
   const ENDPOINTS = {
     eu: 'wss://stt-rt.eu.soniox.com/transcribe-websocket',
     global: 'wss://stt-rt.soniox.com/transcribe-websocket',
@@ -26,6 +29,10 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
   let mic = null;
   let detector = null;
   let generation = 0;
+  let captureEpoch = 0;
+  let captureWatchdog;
+  let lastAudioFrameAt = 0;
+  let recovery = null;
   let starting = false;
   let armed = false;
   let listeningStartedAt = 0;
@@ -151,14 +158,16 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
       startPhrase: el('start-phrase').value,
       stopPhrase: el('stop-phrase').value,
       languageHints: el('language').value,
+      startChime: el('start-chime').checked,
     });
   }
 
   function applySettings(settings) {
-    const { startPhrase, stopPhrase, languageHints } = sanitizeDesktopDictationConfig(settings);
+    const { startPhrase, stopPhrase, languageHints, startChime } = sanitizeDesktopDictationConfig(settings);
     el('start-phrase').value = startPhrase;
     el('stop-phrase').value = stopPhrase;
     el('language').value = languageHints;
+    el('start-chime').checked = startChime;
     renderCommands();
   }
 
@@ -191,13 +200,19 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
     if (node !== node.getRootNode().activeElement) node.scrollTop = node.scrollHeight;
   }
 
+  function isSonioxConnected() {
+    return Boolean(call?.configured && call.socket.readyState === WebSocket.OPEN);
+  }
+
   function getState() {
     return {
       canStart: !starting && !armed,
       canStop: starting || armed,
       hasTranscript: Boolean(lastText),
-      statusText: status.text,
-      miniPanelStatusPhase: armed ? 'recording' : status.tone === 'error' ? 'error' : 'idle',
+      statusText: recovery ? 'Restoring microphone…' : status.text,
+      desktopDraftOpen: begun,
+      desktopSonioxConnected: isSonioxConnected(),
+      miniPanelStatusPhase: armed && !recovery ? 'recording' : status.tone === 'error' ? 'error' : 'idle',
       recordingStartedAt: listeningStartedAt,
       recordingSequence: generation,
       miniPanelCopiedState: copiedFeedback,
@@ -209,10 +224,10 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
 
   function render() {
     const mainStatus = el('status');
-    mainStatus.textContent = status.text;
-    mainStatus.dataset.tone = status.tone;
+    mainStatus.textContent = recovery ? 'Restoring microphone…' : status.text;
+    mainStatus.dataset.tone = recovery ? 'warn' : status.tone;
     const soniox = el('soniox-realtime');
-    const connected = Boolean(call?.configured && call.socket.readyState === WebSocket.OPEN);
+    const connected = isSonioxConnected();
     if (soniox.dataset.active !== String(connected)) {
       soniox.dataset.active = String(connected);
       soniox.textContent = connected ? 'Soniox Realtime On' : 'Soniox Realtime Off';
@@ -248,11 +263,36 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
     draft = '';
   }
 
+  function playStartChime() {
+    const context = detector?.audioContext;
+    if (!el('start-chime').checked || context?.state !== 'running') return;
+    try {
+      const tone = context.createOscillator();
+      const gain = context.createGain();
+      const now = context.currentTime;
+      tone.frequency.value = 620;
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.04, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      tone.connect(gain).connect(context.destination);
+      tone.addEventListener('ended', () => { tone.disconnect(); gain.disconnect(); }, { once: true });
+      tone.start(now);
+      tone.stop(now + 0.12);
+    } catch { /* A chime is optional. Dictation can continue without it. */ }
+  }
+
   function consumeConfirmed(text, boundary = false) {
     if (!config) return;
     pending += text;
     if (boundary && pending && !/\s$/u.test(pending)) pending += ' ';
     while (pending) {
+      if (begun && !draft) {
+        const repeated = config.startRe.exec(pending);
+        if (repeated && !words(pending.slice(0, repeated.index)).length) {
+          pending = pending.slice(repeated.index + repeated[0].length);
+          continue;
+        }
+      }
       const match = (begun ? config.copyRe : config.startRe).exec(pending);
       if (match) {
         const before = pending.slice(0, match.index);
@@ -271,6 +311,7 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
         } else {
           begun = true;
           draft = '';
+          playStartChime();
           show('Collecting your dictation.', 'active');
         }
         continue;
@@ -416,6 +457,10 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
 
   function transportFailure(active, message) {
     if (active && call !== active) return;
+    if (recovery && active) {
+      completeStream(active, false);
+      return;
+    }
     stopListening(message + ' Click Start listening to retry.', 'error');
   }
 
@@ -427,7 +472,7 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
     const next = deferred;
     deferred = null;
     if (next && armed) { openStream(next); return; }
-    if (!armed) return;
+    if (!armed || recovery) return;
     if (begun && !confirmed) {
       show('Soniox didn’t confirm the last words. Your draft is still open. Speak to continue.', 'warn');
     } else if (begun || !lastCopy) {
@@ -538,8 +583,84 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
     try { await vad.destroy(); } catch {}
   }
 
+  async function installDetector(source, run) {
+    const epoch = ++captureEpoch;
+    const vad = await window.vad.MicVAD.new({
+      model: 'v5',
+      stream: source,
+      onFrameProcessed(probability, frame) {
+        if (run !== generation || epoch !== captureEpoch || !frame?.length ||
+            !source.getAudioTracks().some(track => track.readyState === 'live' && !track.muted)) return;
+        lastAudioFrameAt = performance.now();
+        if (recovery) {
+          recovery = null;
+          show(begun ? 'Microphone restored. Continue dictating.' : waitingStatus(), 'active');
+        }
+        receiveFrame(probability, frame);
+      },
+    });
+    if (run !== generation || epoch !== captureEpoch) {
+      void releaseDetector(vad);
+      return false;
+    }
+    detector = vad;
+    vad.start();
+    if (['suspended', 'interrupted'].includes(vad.audioContext.state)) await vad.audioContext.resume();
+    if (run !== generation || epoch !== captureEpoch) return false;
+    if (vad.audioContext.state !== 'running') throw new Error('Microphone audio could not start.');
+    return true;
+  }
+
+  function microphoneInterrupted() {
+    stopListening('Microphone interrupted. Click Start listening to retry.', 'error');
+  }
+
+  async function rebuildDetector(run, attempt) {
+    attempt.rebuilding = true;
+    attempt.deadline = performance.now() + REBUILD_TIMEOUT_MS;
+    const previous = detector;
+    detector = null;
+    captureEpoch++;
+    await releaseDetector(previous);
+    if (generation !== run || recovery !== attempt) return;
+    if (!mic?.getAudioTracks().some(track => track.readyState === 'live')) {
+      microphoneInterrupted();
+      return;
+    }
+    try {
+      await installDetector(mic, run);
+    } catch {
+      if (generation === run && recovery === attempt) microphoneInterrupted();
+    }
+  }
+
+  function checkAudioCapture(run) {
+    if (generation !== run || !armed) return;
+    const now = performance.now();
+    if (recovery) {
+      if (now < recovery.deadline) return;
+      if (recovery.rebuilding) microphoneInterrupted();
+      else void rebuildDetector(run, recovery);
+      return;
+    }
+    if (now - lastAudioFrameAt < FRAME_STALL_MS) return;
+    recovery = { deadline: now + RESUME_TIMEOUT_MS, rebuilding: false };
+    if (call) finishStream(call);
+    render();
+    const context = detector?.audioContext;
+    if (context && ['suspended', 'interrupted'].includes(context.state)) {
+      // The watchdog continues even if resume() never settles.
+      void context.resume().catch(() => {});
+    } else {
+      void rebuildDetector(run, recovery);
+    }
+  }
+
   function stopListening(message = 'Microphone off.', tone = '') {
     generation++;
+    captureEpoch++;
+    clearInterval(captureWatchdog);
+    recovery = null;
     copySequence++;
     armed = false;
     listeningStartedAt = 0;
@@ -577,7 +698,6 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
     copiedFeedback = '';
     starting = true;
     show('Opening microphone…', 'active');
-    let vad;
     try {
       const source = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
@@ -590,20 +710,12 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
         }, { once: true });
       }
       show('Loading Silero speech detection…', 'active');
-      vad = await window.vad.MicVAD.new({
-        model: 'v5',
-        stream: source,
-        onFrameProcessed: (probability, frame) => { if (generation === run) receiveFrame(probability, frame); },
-      });
-      if (generation !== run) { void releaseDetector(vad); return; }
-      detector = vad;
-      vad.start();
-      if (vad.audioContext.state === 'suspended') await vad.audioContext.resume();
-      if (generation !== run) return;
-      if (vad.audioContext.state !== 'running') throw new Error('Microphone audio could not start.');
+      if (!await installDetector(source, run)) return;
       starting = false;
       armed = true;
       listeningStartedAt = Date.now();
+      lastAudioFrameAt = performance.now();
+      captureWatchdog = setInterval(() => checkAudioCapture(run), 1000);
       show(waitingStatus(), 'active');
       return { ok: true };
     } catch (error) {
@@ -680,13 +792,16 @@ export function createDesktopDictation(view, { isWorkspaceRecording, onStateChan
       renderCommands();
     });
   }
-  el('language').addEventListener('change', () => onSettingsChange(getSettings()));
+  for (const id of ['language', 'start-chime']) {
+    el(id).addEventListener('change', () => onSettingsChange(getSettings()));
+  }
   renderCommands();
   render();
 
   return {
-    open(settings, { autoCopy = true } = {}) {
+    open(settings, { autoCopy = true, lastDictation = '' } = {}) {
       visible = true;
+      lastText = lastDictation;
       autoCopyWanted = autoCopy;
       applySettings(settings);
       refreshConnectionStatus();

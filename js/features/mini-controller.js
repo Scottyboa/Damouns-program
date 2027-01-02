@@ -2491,10 +2491,20 @@ function updateMiniPanelUi() {
     recordingLineText = statusText || phaseUi?.text || (snapshot ? tMini('ready') : tMini('noTabSelected'));
   }
   if (state.recordingPending) recordingLineText = phaseUi?.text || recordingLineText;
+  const norwegian = getPageLanguage().startsWith('n');
+  if (desktop && phase === 'recording') {
+    recordingLineText = state.desktopDraftOpen
+      ? (norwegian ? 'Dikterer' : 'Dictating')
+      : (norwegian ? 'Venter på startfrasen' : 'Waiting for start phrase');
+  }
   if (commandError || state.recordingError) recordingLineText = commandError || state.recordingError;
-  else if (pending && !state.recordingPending) recordingLineText = getPageLanguage().startsWith('n') ? 'Venter på bekreftelse …' : 'Waiting for confirmation…';
+  else if (pending && !state.recordingPending) recordingLineText = norwegian ? 'Venter på bekreftelse …' : 'Waiting for confirmation…';
   setText('miniStatusText', recordingLineText);
   setHidden('miniDesktopListeningDot', !desktop || phase !== 'recording');
+  setHidden('miniDesktopSonioxState', !desktop);
+  setText('miniDesktopSonioxState', state.desktopSonioxConnected
+    ? (norwegian ? 'Soniox Realtime På' : 'Soniox Realtime On')
+    : (norwegian ? 'Soniox Realtime Av' : 'Soniox Realtime Off'));
   syncMiniSttSummary(state);
   setText(
     'miniTitle',
@@ -3636,6 +3646,16 @@ function renderMiniPanelDocument(targetWindow) {
       margin-bottom: 8px;
     }
 
+    .desktop-soniox-state {
+      flex: 0 0 auto;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 4px;
+      color: var(--muted);
+      font-size: 9px;
+      white-space: nowrap;
+    }
+
     .status-meta-main {
       min-width: 0;
       display: flex;
@@ -4263,6 +4283,7 @@ function renderMiniPanelDocument(targetWindow) {
         <div class="status-meta-main" id="miniRecordingRow">
           <span id="miniDesktopListeningDot" class="mini-preset-recording-dot" aria-label="Microphone listening" hidden></span>
           <div id="miniStatusText" class="status-text">Ready</div>
+          <span id="miniDesktopSonioxState" class="desktop-soniox-state" hidden>Soniox Realtime Off</span>
           <div id="miniRecordingTimer" class="recording-timer" hidden>00:00</div>
         </div>
         <div class="status-meta-main" id="miniTranscriptRow" hidden>

@@ -1,4 +1,4 @@
-import { sanitizeDesktopDictationConfig } from '../core/desktop-dictation-settings.js';
+import { sanitizeDesktopDictationConfig } from '../core/desktop-dictation-settings.js?v=dictation-capture-recovery';
 import { getTranscribeActiveApiKeyStorageKey, normalizeOpenAiModel, normalizeRequestyModel, normalizeRequestyNanoReasoning } from '../core/provider-registry.js';
 import { sanitizeTranslatorConfig } from './translator-mode.js';
 import { PromptManager } from "../promptManager.js";

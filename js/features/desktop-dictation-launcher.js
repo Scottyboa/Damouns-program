@@ -1,4 +1,4 @@
-import { createDesktopDictation } from './desktop-dictation.js?v=workspace-settings';
+import { createDesktopDictation } from './desktop-dictation.js?v=dictation-capture-recovery';
 
 const buttonId = 'desktopDictationButton';
 const labels = {
@@ -25,6 +25,7 @@ function initShell() {
   const activeFrame = () => document.querySelector('iframe.workspace-preset-frame.is-active');
   const manager = () => window.__workspacePresets;
   const autoCopyOff = new Set();
+  const lastDictations = new Map();
   let mounted = null;
   let lastSnapshot = '';
 
@@ -36,6 +37,8 @@ function initShell() {
     },
     onStateChange() {
       if (!mounted) return;
+      const text = desktop.getTranscript();
+      if (text) lastDictations.set(mounted.id, text);
       const signature = JSON.stringify(desktop.getState());
       if (signature === lastSnapshot) return;
       lastSnapshot = signature;
@@ -87,7 +90,7 @@ function initShell() {
     translate(doc);
     grid.classList.add('desktop-dictation-layout');
     const settings = id ? manager().getDesktopDictationConfig(id) : undefined;
-    desktop.open(settings, { autoCopy: !autoCopyOff.has(id) });
+    desktop.open(settings, { autoCopy: !autoCopyOff.has(id), lastDictation: lastDictations.get(id) });
     if (focus) panel.querySelector('#arm').focus({ preventScroll: true });
 
     doc.getElementById('translatorModeButton').addEventListener('click', () => closeView({ exitMode: true }), { capture: true, signal });

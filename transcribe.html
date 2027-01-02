@@ -2413,7 +2413,7 @@
 </style>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <link rel="stylesheet" href="./css/translator.css" />
-  <link rel="stylesheet" href="./css/desktop-dictation.css?v=workspace-settings" />
+  <link rel="stylesheet" href="./css/desktop-dictation.css?v=dictation-capture-recovery" />
   <link rel="stylesheet" href="./css/requesty-route-info.css" />
   <link rel="stylesheet" href="./css/green-waves.css" />
   <link rel="stylesheet" href="./css/note-edit.css" />
@@ -3684,7 +3684,7 @@
        bootMiniController() runs. Registers window.__openMiniPanel,
        listens for 'mini-panel:open-requested', and owns the
        BroadcastChannel hub used to mirror open tabs. -->
-  <script type="module" src="./js/features/mini-controller.js?v=desktop-dictation-settings"></script>
+  <script type="module" src="./js/features/mini-controller.js?v=dictation-capture-recovery"></script>
 
   <!-- Guide Overlay (outside the grid container) -->
   <div id="guideView">
@@ -3720,6 +3720,7 @@
         <button id="stop" type="button" disabled>Stop</button>
         <button id="open-mini" type="button">Open Mini Panel</button>
         <button id="sample" type="button">Try an example</button>
+        <label class="desktop-dictation-chime"><input id="start-chime" type="checkbox"> Start phrase chime</label>
       </div>
       <div class="desktop-dictation-status-row">
         <div id="status" class="desktop-dictation-status" role="status" aria-live="polite">Microphone off.</div>
@@ -3742,7 +3743,7 @@
         </section>
       </div>
       <div class="translator-footer desktop-dictation-footer">
-        <p>While listening is on, detected speech goes to Soniox, including speech before the start phrase. Soniox disconnects after five seconds of silence. Leaving Desktop Transcription stops listening and clears its text.</p>
+        <p>While listening is on, detected speech goes to Soniox, including speech before the start phrase. Soniox disconnects after five seconds of silence. Leaving Desktop Transcription stops listening. Last dictation is available in this workspace until you refresh or close the tab.</p>
         <p id="extension-status">Checking for the Auto-Copy extension…</p>
       </div>
     </div>
@@ -3776,7 +3777,7 @@
 
   <script type="module" src="./js/features/overlays.js"></script>
   <script type="module" src="./js/features/prices-overlay.js"></script>
-  <script type="module" src="./js/features/desktop-dictation-launcher.js?v=workspace-settings"></script>
+  <script type="module" src="./js/features/desktop-dictation-launcher.js?v=dictation-capture-recovery"></script>
   <script type="module" src="./js/features/requesty-route-info.js"></script>
 
 
@@ -3796,7 +3797,7 @@
   <!-- Concurrent preset workspaces, preset backup, and preset toolbar. -->
   <script type="module" src="./js/features/translator-mode.js"></script>
   <script type="module" src="./js/features/note-edit.js?v=20261208-keys-history"></script>
-  <script type="module" src="./js/features/workspace-presets.js?v=desktop-dictation-settings"></script>
+  <script type="module" src="./js/features/workspace-presets.js?v=dictation-capture-recovery"></script>
 
 
 

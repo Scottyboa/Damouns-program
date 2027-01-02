@@ -26,6 +26,7 @@
 
 .desktop-dictation-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .desktop-dictation-actions button { margin: 0; }
+.desktop-dictation-chime { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .desktop-dictation-start:enabled { background-color: #b91c1c; font-weight: 600; }
 .desktop-dictation-start:enabled:hover { background-color: #991b1b; }
 
